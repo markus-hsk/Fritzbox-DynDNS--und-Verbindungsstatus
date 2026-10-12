@@ -13,6 +13,19 @@ dyndns_require_secret($config);
 
 $pdo = Database::connect($config);
 
+// Inline-Editor: Kommentar zu einem Eintrag speichern (POST per fetch aus dem Browser).
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $table = $_POST['table'] ?? '';
+    if (!in_array($table, ['ip_history', 'connectivity_log'], true)) {
+        dyndns_respond(400, 'BAD TABLE');
+    }
+    $comment = trim((string)($_POST['comment'] ?? ''));
+    $comment = $comment === '' ? null : mb_substr($comment, 0, 255);
+    $stmt = $pdo->prepare("UPDATE {$table} SET comment = :c WHERE id = :id");
+    $stmt->execute(['c' => $comment, 'id' => (int)($_POST['id'] ?? 0)]);
+    dyndns_respond(200, 'OK');
+}
+
 function dyndns_format_duration(string $from, ?string $to): string
 {
     $start = new DateTimeImmutable($from);
@@ -62,6 +75,9 @@ $statsRows = $pdo->query(
     .online { color: #167a30; font-weight: bold; }
     .offline { color: #b3261e; font-weight: bold; }
     .unknown { color: #8a6d00; font-weight: bold; }
+    td.comment { cursor: text; min-width: 12rem; }
+    td.comment:empty::before { content: '+ Kommentar'; color: #aaa; }
+    td.comment input { width: 100%; box-sizing: border-box; font: inherit; }
 
     .period-controls { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
     .period-btn {
@@ -160,6 +176,7 @@ $statsRows = $pdo->query(
         <th>Bis</th>
         <th>Dauer</th>
         <th>Zuletzt gesehen</th>
+        <th>Kommentar</th>
     </tr>
     <?php foreach ($connectivityLog as $row): ?>
     <tr>
@@ -169,10 +186,11 @@ $statsRows = $pdo->query(
         <td><?= $row['ended_at'] !== null ? htmlspecialchars($row['ended_at']) : '<span class="online">laufend</span>' ?></td>
         <td><?= htmlspecialchars(dyndns_format_duration($row['started_at'], $row['ended_at'])) ?></td>
         <td><?= htmlspecialchars($row['last_seen_at']) ?></td>
+        <td class="comment" data-table="connectivity_log" data-id="<?= (int)$row['id'] ?>"><?= htmlspecialchars($row['comment'] ?? '') ?></td>
     </tr>
     <?php endforeach; ?>
     <?php if ($connectivityLog === []): ?>
-    <tr><td colspan="6">Noch keine Daten. Warte auf ersten Aufruf von check.php durch Cron/UptimeRobot.</td></tr>
+    <tr><td colspan="7">Noch keine Daten. Warte auf ersten Aufruf von check.php durch Cron/UptimeRobot.</td></tr>
     <?php endif; ?>
 </table>
 
@@ -185,6 +203,7 @@ $statsRows = $pdo->query(
         <th>Bis</th>
         <th>Dauer</th>
         <th>Zuletzt bestaetigt</th>
+        <th>Kommentar</th>
     </tr>
     <?php foreach ($ipHistory as $row): ?>
     <tr>
@@ -194,10 +213,11 @@ $statsRows = $pdo->query(
         <td><?= $row['ended_at'] !== null ? htmlspecialchars($row['ended_at']) : '<span class="online">aktuell</span>' ?></td>
         <td><?= htmlspecialchars(dyndns_format_duration($row['started_at'], $row['ended_at'])) ?></td>
         <td><?= htmlspecialchars($row['last_confirmed_at']) ?></td>
+        <td class="comment" data-table="ip_history" data-id="<?= (int)$row['id'] ?>"><?= htmlspecialchars($row['comment'] ?? '') ?></td>
     </tr>
     <?php endforeach; ?>
     <?php if ($ipHistory === []): ?>
-    <tr><td colspan="6">Noch keine Daten. Warte auf ersten Aufruf von update.php durch die FritzBox.</td></tr>
+    <tr><td colspan="7">Noch keine Daten. Warte auf ersten Aufruf von update.php durch die FritzBox.</td></tr>
     <?php endif; ?>
 </table>
 
@@ -334,6 +354,38 @@ $statsRows = $pdo->query(
     });
 
     renderPeriod('all');
+
+    // Inline-Editor fuer Kommentare: Klick -> Eingabefeld, Enter/Verlassen speichert, Esc bricht ab.
+    document.querySelectorAll('td.comment').forEach(function (td) {
+        td.addEventListener('click', function () {
+            if (td.querySelector('input')) return;
+            var old = td.textContent;
+            var input = document.createElement('input');
+            input.maxLength = 255;
+            input.value = old;
+            td.textContent = '';
+            td.appendChild(input);
+            input.focus();
+
+            var done = false;
+            function finish(save) {
+                if (done) return;
+                done = true;
+                var value = save ? input.value.trim() : old;
+                td.textContent = value;
+                if (!save || value === old) return;
+                var body = new URLSearchParams({ table: td.dataset.table, id: td.dataset.id, comment: value });
+                fetch(location.search, { method: 'POST', body: body }).then(function (r) {
+                    if (!r.ok) { td.textContent = old; alert('Speichern fehlgeschlagen'); }
+                });
+            }
+            input.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') finish(true);
+                if (e.key === 'Escape') finish(false);
+            });
+            input.addEventListener('blur', function () { finish(true); });
+        });
+    });
 })();
 </script>
 

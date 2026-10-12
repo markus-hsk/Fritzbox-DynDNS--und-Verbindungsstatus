@@ -55,7 +55,8 @@ final class Database
                 started_at {$datetime} NOT NULL,
                 last_confirmed_at {$datetime} NOT NULL,
                 ended_at {$datetime} NULL,
-                source VARCHAR(50) NOT NULL DEFAULT 'fritzbox'
+                source VARCHAR(50) NOT NULL DEFAULT 'fritzbox',
+                comment VARCHAR(255) NULL
             )
         ");
 
@@ -66,8 +67,19 @@ final class Database
                 checked_ip VARCHAR(45) NULL,
                 started_at {$datetime} NOT NULL,
                 last_seen_at {$datetime} NOT NULL,
-                ended_at {$datetime} NULL
+                ended_at {$datetime} NULL,
+                comment VARCHAR(255) NULL
             )
         ");
+
+        // Nachruesten der Kommentar-Spalte in bestehenden Datenbanken (schlaegt still
+        // fehl, wenn die Spalte schon existiert).
+        foreach (['ip_history', 'connectivity_log'] as $table) {
+            try {
+                $pdo->exec("ALTER TABLE {$table} ADD COLUMN comment VARCHAR(255) NULL");
+            } catch (PDOException $e) {
+                // Spalte vorhanden
+            }
+        }
     }
 }
