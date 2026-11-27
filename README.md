@@ -79,7 +79,13 @@ in `config.php` an ein tatsaechlich erreichbares Ziel anpassen.
 - aktuelle und vergangene IP-Zuweisungen mit Dauer
 - Online-/Offline-Historie mit Dauer
 - Statistik: Verfuegbarkeit in %, Gesamt-Online-/Offline-Zeit, Anzahl und
-  Dauer des laengsten Ausfalls
+  Dauer des laengsten Ausfalls, Verlaufsdiagramm
+- Zeitraum-Filter: Letzte 30 Tage (Standard), Letzte 7 Tage, Heute, Diesen
+  Monat, Vormonat, Dieses Jahr, Gesamt. Die Auswahl wirkt auf die Statistik
+  **und** auf beide Historien-Tabellen: angezeigt werden alle Eintraege, deren
+  Zeitraum den gewaehlten Zeitraum beruehrt (laufende Eintraege zaehlen bis
+  jetzt).
+- Kommentare zu jedem Eintrag, direkt in der Tabelle per Klick editierbar
 
   <img width="1849" height="623" alt="grafik" src="https://github.com/user-attachments/assets/930846c8-ca94-43fc-a6b5-81f6c4f7d2c1" />
 

@@ -46,12 +46,14 @@ function dyndns_format_duration(string $from, ?string $to): string
     return implode(' ', $parts);
 }
 
+// Ohne LIMIT: Die Tabellen werden im Browser nach dem gewaehlten Zeitraum gefiltert
+// und sollen dabei zur Statistik passen, die ebenfalls alle Eintraege beruecksichtigt.
 $ipHistory = $pdo->query(
-    'SELECT * FROM ip_history ORDER BY id DESC LIMIT 100'
+    'SELECT * FROM ip_history ORDER BY id DESC'
 )->fetchAll();
 
 $connectivityLog = $pdo->query(
-    'SELECT * FROM connectivity_log ORDER BY id DESC LIMIT 200'
+    'SELECT * FROM connectivity_log ORDER BY id DESC'
 )->fetchAll();
 
 // Rohdaten fuer die Statistik-Buttons und das Verlaufsdiagramm; die
@@ -121,20 +123,24 @@ $statsRows = $pdo->query(
     .chart-legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
     .chart-legend i.online { background: #2e9e46; }
     .chart-legend i.offline { background: #c62828; }
+
+    .live-check { font-size: 0.85rem; color: #555; margin-top: -0.4rem; }
 </style>
 </head>
 <body>
 
 <h1>DynDNS &amp; Verbindungs-Status</h1>
+<div class="live-check" id="live-check">Live-Check laeuft&hellip;</div>
 
 <h2>Statistik</h2>
 <div class="period-controls">
-    <button type="button" class="period-btn" data-period="30days">Letzte 30 Tage</button>
+    <button type="button" class="period-btn active" data-period="30days">Letzte 30 Tage</button>
     <button type="button" class="period-btn" data-period="7days">Letzte 7 Tage</button>
     <button type="button" class="period-btn" data-period="today">Heute</button>
     <button type="button" class="period-btn" data-period="month">Diesen Monat</button>
+    <button type="button" class="period-btn" data-period="lastmonth">Vormonat</button>
     <button type="button" class="period-btn" data-period="year">Dieses Jahr</button>
-    <button type="button" class="period-btn active" data-period="all">Gesamt</button>
+    <button type="button" class="period-btn" data-period="all">Gesamt</button>
 </div>
 <div class="stats">
     <div class="stat-box">
@@ -179,7 +185,7 @@ $statsRows = $pdo->query(
         <th>Kommentar</th>
     </tr>
     <?php foreach ($connectivityLog as $row): ?>
-    <tr>
+    <tr class="period-row" data-start="<?= htmlspecialchars($row['started_at']) ?>" data-end="<?= htmlspecialchars($row['ended_at'] ?? '') ?>">
         <td class="<?= htmlspecialchars($row['status']) ?>"><?= htmlspecialchars(strtoupper($row['status'])) ?></td>
         <td><?= htmlspecialchars($row['checked_ip'] ?? '-') ?></td>
         <td><?= htmlspecialchars($row['started_at']) ?></td>
@@ -191,6 +197,8 @@ $statsRows = $pdo->query(
     <?php endforeach; ?>
     <?php if ($connectivityLog === []): ?>
     <tr><td colspan="7">Noch keine Daten. Warte auf ersten Aufruf von check.php durch Cron/UptimeRobot.</td></tr>
+    <?php else: ?>
+    <tr class="period-empty" hidden><td colspan="7">Keine Eintraege in diesem Zeitraum.</td></tr>
     <?php endif; ?>
 </table>
 
@@ -206,7 +214,7 @@ $statsRows = $pdo->query(
         <th>Kommentar</th>
     </tr>
     <?php foreach ($ipHistory as $row): ?>
-    <tr>
+    <tr class="period-row" data-start="<?= htmlspecialchars($row['started_at']) ?>" data-end="<?= htmlspecialchars($row['ended_at'] ?? '') ?>">
         <td><?= htmlspecialchars($row['ip_address']) ?></td>
         <td>IPv<?= (int)$row['ip_version'] ?></td>
         <td><?= htmlspecialchars($row['started_at']) ?></td>
@@ -218,6 +226,8 @@ $statsRows = $pdo->query(
     <?php endforeach; ?>
     <?php if ($ipHistory === []): ?>
     <tr><td colspan="7">Noch keine Daten. Warte auf ersten Aufruf von update.php durch die FritzBox.</td></tr>
+    <?php else: ?>
+    <tr class="period-empty" hidden><td colspan="7">Keine Eintraege in diesem Zeitraum.</td></tr>
     <?php endif; ?>
 </table>
 
@@ -254,6 +264,11 @@ $statsRows = $pdo->query(
                 break;
             case 'month':
                 start = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+                break;
+            case 'lastmonth':
+                // Vom 1. des Vormonats bis Monatsende (Januar -> Dezember des Vorjahres).
+                start = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
+                end = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
                 break;
             case 'year':
                 start = new Date(now.getFullYear(), 0, 1).getTime();
@@ -342,6 +357,28 @@ $statsRows = $pdo->query(
                 chart.appendChild(el);
             });
         }
+
+        // "Gesamt" zeigt alle Zeilen, auch IP-Eintraege, die vor dem ersten Verbindungs-Log liegen.
+        filterTables(period === 'all' ? -Infinity : start, end);
+    }
+
+    // Tabellenzeilen ausblenden, deren Zeitraum sich nicht mit dem gewaehlten Zeitraum
+    // ueberschneidet (laufende Eintraege ohne "Bis" zaehlen bis jetzt).
+    function filterTables(start, end) {
+        document.querySelectorAll('table').forEach(function (table) {
+            var periodRows = table.querySelectorAll('tr.period-row');
+            if (periodRows.length === 0) return;
+            var visible = 0;
+            periodRows.forEach(function (tr) {
+                var rowStart = parseServerDate(tr.dataset.start);
+                var rowEnd = tr.dataset.end ? parseServerDate(tr.dataset.end) : NOW;
+                var show = rowStart < end && rowEnd > start;
+                tr.hidden = !show;
+                if (show) visible++;
+            });
+            var empty = table.querySelector('tr.period-empty');
+            if (empty) empty.hidden = visible > 0;
+        });
     }
 
     var buttons = document.querySelectorAll('.period-btn');
@@ -353,7 +390,39 @@ $statsRows = $pdo->query(
         });
     });
 
-    renderPeriod('all');
+    renderPeriod('30days');
+
+    // Beim Aufruf der Seite im Hintergrund einen Check (check.php) anstossen. Weicht das
+    // Ergebnis vom zuletzt gespeicherten Status ab, wird die Seite einmal neu geladen,
+    // damit Tabellen und Statistik den neuen Zeitraum zeigen.
+    var lastStatus = <?= json_encode($connectivityLog[0]['status'] ?? null) ?>;
+    var liveCheck = document.getElementById('live-check');
+    fetch('check.php' + location.search, { cache: 'no-store' })
+        .then(function (r) { return r.text(); })
+        .then(function (text) {
+            text = text.trim();
+            var status = /^ONLINE/.test(text) ? 'online' : (/^OFFLINE/.test(text) ? 'offline' : 'unknown');
+            liveCheck.innerHTML = '';
+            liveCheck.appendChild(document.createTextNode('Live-Check ' + formatClock(Date.now()) + ': '));
+            var span = document.createElement('span');
+            span.className = status;
+            span.textContent = text;
+            liveCheck.appendChild(span);
+
+            if (status === lastStatus) return;
+            // Schutz gegen Reload-Schleifen, falls der Status gerade flattert.
+            var key = 'dyndns-live-reload';
+            try {
+                if (Date.now() - Number(sessionStorage.getItem(key) || 0) < 30000) return;
+                sessionStorage.setItem(key, String(Date.now()));
+            } catch (e) {
+                return;
+            }
+            location.reload();
+        })
+        .catch(function () {
+            liveCheck.textContent = 'Live-Check fehlgeschlagen';
+        });
 
     // Inline-Editor fuer Kommentare: Klick -> Eingabefeld, Enter/Verlassen speichert, Esc bricht ab.
     document.querySelectorAll('td.comment').forEach(function (td) {
